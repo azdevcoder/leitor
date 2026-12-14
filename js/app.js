@@ -976,6 +976,40 @@
    *  Inicialização
    * ------------------------------------------------------------------ */
 
+  /* Importa automaticamente os livros de arquivos/catalogo.json quando a
+   * biblioteca deste navegador está vazia (ex.: outro dispositivo/navegador).
+   * A marca em localStorage evita repetir a tentativa neste dispositivo. */
+  function importarDoCatalogo() {
+    try { if (localStorage.getItem('leitor-catalogo-v1')) return; } catch (e) { }
+    fetch('arquivos/catalogo.json', { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('catalogo ausente');
+      return r.json();
+    }).then(function (cat) {
+      var lista = (cat && cat.livros) || [];
+      if (!lista.length) return null;
+      showBusy('Importando livros dos arquivos…');
+      var files = [];
+      var chain = Promise.resolve();
+      lista.forEach(function (it) {
+        if (!it || !it.arquivo) return;
+        chain = chain.then(function () {
+          var url = 'arquivos/' + encodeURIComponent(it.arquivo).replace(/%2F/g, '/');
+          return fetch(url).then(function (r) {
+            if (!r.ok) throw new Error('falha ' + r.status);
+            return r.blob();
+          }).then(function (b) {
+            files.push(new File([b], it.arquivo.split('/').pop()));
+          }).catch(function () { });
+        });
+      });
+      return chain.then(function () {
+        try { localStorage.setItem('leitor-catalogo-v1', '1'); } catch (e) { }
+        if (files.length) return importFiles(files);
+        return null;
+      });
+    }).catch(function () { }).then(function () { hideBusy(); });
+  }
+
   function boot() {
     // tema imediato (espelho em localStorage evita "flash")
     var quick = 'dark';
@@ -1002,6 +1036,7 @@
       state.books = all || [];
       renderLibrary();
       updateUsage();
+      if (!state.books.length) importarDoCatalogo();
     });
   }
 
