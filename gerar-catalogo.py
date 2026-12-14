@@ -36,6 +36,8 @@ def main():
                 "titulo": rec.get("title") or "",
                 "formato": rec.get("format") or "",
                 "registro": "livros/" + nome,
+                "atualizadoEm": rec.get("updatedAt") or rec.get("lastOpened") or 0,
+                "progresso": rec.get("progress") or 0,
             }
             if rec.get("_arquivo"):
                 e["arquivo"] = rec["_arquivo"]

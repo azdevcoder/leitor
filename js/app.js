@@ -649,12 +649,14 @@
   function removeBook(b) {
     if (!confirm('Remover “' + (b.title || b.fileName || 'livro') + '” da biblioteca?')) return;
     L.db.del(b.id).then(function () {
+      addTombstone(b.id, b.fileBlob ? (b.fileName || '') : '');
       return L.db.all();
     }).then(function (all) {
       state.books = all || [];
       renderLibrary();
       updateUsage();
       toast('Livro removido');
+      if (ghToken()) syncBiblioteca(false);
     });
   }
 
@@ -967,6 +969,23 @@
     var btnExport = $('btn-export');
     if (btnExport) btnExport.addEventListener('click', function () { exportarBiblioteca(); });
 
+    var btnSync = $('btn-sync');
+    var syncBox = $('sync-box');
+    if (btnSync) btnSync.addEventListener('click', function () {
+      if (syncBox) syncBox.hidden = !syncBox.hidden;
+      var inp = $('sync-token');
+      if (inp && syncBox && !syncBox.hidden) inp.value = ghToken();
+    });
+    var syncSave = $('sync-save');
+    if (syncSave) syncSave.addEventListener('click', function () {
+      var v = (($('sync-token') || {}).value || '').trim();
+      setGhToken(v);
+      syncStatus(v ? 'Token salvo neste navegador.' : 'Token removido.');
+      toast(v ? 'Token salvo' : 'Token removido');
+    });
+    var syncNow = $('sync-now');
+    if (syncNow) syncNow.addEventListener('click', function () { syncBiblioteca(true); });
+
     /* --- PWA --- */
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       window.addEventListener('load', function () {
@@ -1062,88 +1081,296 @@
     });
   }
 
-  /* Restaura a biblioteca de arquivos/catalogo.json (v2: arquivo + retrato
-   * livros/<id>.json + settings.json) quando este navegador está vazio —
-   * a mesma biblioteca, com marcações e comentários, em qualquer lugar. */
-  function importarDoCatalogo() {
-    try { if (localStorage.getItem('leitor-catalogo-v1')) return; } catch (e) { }
-    function marcar() {
-      try { localStorage.setItem('leitor-catalogo-v1', '1'); } catch (e) { }
-      hideBusy();
-    }
-    fetch('arquivos/catalogo.json', { cache: 'no-store' }).then(function (r) {
-      if (!r.ok) { marcar(); return null; }
+  /* ================= Sincronização com o GitHub (pasta arquivos/) =================
+   * Sem token: apenas baixa (repositório público). Com token (fine-grained,
+   * Contents: leitura/escrita em azdevcoder/leitor): baixa e envia livros
+   * novos e alterações (progresso, marcadores, marcações, comentários).
+   * Conflito: vence a data da última alteração (updatedAt) de cada livro. */
+  var GH_REPO = 'azdevcoder/leitor';
+  var GH_BRANCH = 'main';
+  var syncing = false;
+
+  function ghToken() {
+    try { return localStorage.getItem('leitor-gh-token') || ''; } catch (e) { return ''; }
+  }
+  function setGhToken(t) {
+    try {
+      if (t) localStorage.setItem('leitor-gh-token', t);
+      else localStorage.removeItem('leitor-gh-token');
+    } catch (e) { }
+  }
+  function ghTombstones() {
+    try { return JSON.parse(localStorage.getItem('leitor-tombstones') || '[]'); } catch (e) { return []; }
+  }
+  function addTombstone(id, arquivo) {
+    var list = ghTombstones().filter(function (x) { return x.id !== id; });
+    list.push({ id: id, arquivo: arquivo || '', ts: Date.now() });
+    try { localStorage.setItem('leitor-tombstones', JSON.stringify(list)); } catch (e) { }
+  }
+  function clearTombstone(id) {
+    var list = ghTombstones().filter(function (x) { return x.id !== id; });
+    try { localStorage.setItem('leitor-tombstones', JSON.stringify(list)); } catch (e) { }
+  }
+  function ghHeaders(json) {
+    var h = { 'Accept': 'application/vnd.github+json' };
+    var t = ghToken();
+    if (t) h.Authorization = 'Bearer ' + t;
+    if (json) h['Content-Type'] = 'application/json';
+    return h;
+  }
+  function ghContentPath(p) {
+    return 'https://api.github.com/repos/' + GH_REPO + '/contents/' + p.split('/').map(encodeURIComponent).join('/');
+  }
+  function ghGetSha(path) {
+    return fetch(ghContentPath(path), { headers: ghHeaders(false), cache: 'no-store' }).then(function (r) {
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error('GitHub ' + r.status);
       return r.json();
-    }).then(function (cat) {
-      if (!cat) return null;
-      var lista = cat.livros || [];
-      var chain = fetch('arquivos/settings.json', { cache: 'no-store' }).then(function (r) {
-        return r.ok ? r.json() : null;
-      }).catch(function () { return null; }).then(function (st) {
-        if (!st) return null;
-        if (st.theme) applyTheme(st.theme);
-        if (st.reader) {
-          state.settings.reader = st.reader;
-          return L.db.setSetting('reader', st.reader);
-        }
+    }).then(function (j) { return j && j.sha ? j.sha : null; });
+  }
+  function ghPutFile(path, base64, message) {
+    return ghGetSha(path).then(function (sha) {
+      var body = { message: message, branch: GH_BRANCH, content: base64 };
+      if (sha) body.sha = sha;
+      return fetch(ghContentPath(path), { method: 'PUT', headers: ghHeaders(true), body: JSON.stringify(body) });
+    }).then(function (r) {
+      if (!r.ok) throw new Error('GitHub ' + r.status);
+      return r.json();
+    });
+  }
+  function ghDeleteFile(path, message) {
+    return ghGetSha(path).then(function (sha) {
+      if (!sha) return null;
+      return fetch(ghContentPath(path), {
+        method: 'DELETE', headers: ghHeaders(true),
+        body: JSON.stringify({ message: message, branch: GH_BRANCH, sha: sha })
+      }).then(function (r) {
+        if (!r.ok && r.status !== 404) throw new Error('GitHub ' + r.status);
         return null;
       });
-      if (!lista.length) return chain.then(function () { marcar(); });
-      showBusy('Restaurando biblioteca dos arquivos…');
-      lista.forEach(function (it) {
-        if (!it) return;
-        chain = chain.then(function () {
-          var snapP = it.registro
-            ? fetch('arquivos/' + it.registro, { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
-            : Promise.resolve(null);
-          return snapP.then(function (snap) {
-            if (it.arquivo) {
-              var url = 'arquivos/' + encodeURIComponent(it.arquivo).replace(/%2F/g, '/');
-              return fetch(url).then(function (r) {
-                if (!r.ok) throw new Error('falha ' + r.status);
-                return r.blob();
-              }).then(function (b) {
-                if (snap) setBusyText('Restaurando: ' + (snap.title || it.titulo || it.arquivo));
-                var f = new File([b], it.arquivo.split('/').pop());
-                return importFile(f).then(function (livro) {
-                  if (!snap) return livro;
-                  return L.db.del(livro.id).then(function () {
-                    var m = livro;
-                    m.id = snap.id;
-                    m.title = snap.title || m.title;
-                    m.author = snap.author || m.author;
-                    m.progress = snap.progress || 0;
-                    m.lastOpened = snap.lastOpened || 0;
-                    m.lastLocation = (snap.lastLocation === undefined ? null : snap.lastLocation);
-                    m.bookmarks = snap.bookmarks || [];
-                    m.annotations = snap.annotations || { highlights: [], strokes: [] };
-                    m.meta = snap.meta || {};
-                    m.addedAt = snap.addedAt || m.addedAt;
-                    if (snap.capa) { m.cover = snap.capa; delete m.coverBlob; }
-                    delete m._arquivo;
-                    return L.db.put(m).then(function () { return m; });
-                  });
-                });
-              }).catch(function () { return null; });
-            }
-            if (snap) {
-              delete snap._arquivo;
-              return L.db.put(snap).then(function () { return snap; }).catch(function () { return null; });
-            }
-            return null;
+    });
+  }
+  function blobToBase64(b) {
+    return blobToDataUrl(b).then(function (u) { return u.split(',')[1] || ''; });
+  }
+  function syncStatus(msg) {
+    var el = $('sync-status');
+    if (el) el.textContent = msg || '';
+  }
+  function buildRetrato(book) {
+    var rec = {
+      id: book.id, title: book.title || '', author: book.author || '', format: book.format || '',
+      fileName: book.fileName || '', size: book.size || 0,
+      addedAt: book.addedAt || 0, lastOpened: book.lastOpened || 0,
+      progress: book.progress || 0,
+      lastLocation: (book.lastLocation === undefined ? null : book.lastLocation),
+      bookmarks: book.bookmarks || [],
+      annotations: book.annotations || { highlights: [], strokes: [] },
+      meta: book.meta || {},
+      updatedAt: book.updatedAt || book.lastOpened || book.addedAt || Date.now()
+    };
+    if (!book.updatedAt) book.updatedAt = rec.updatedAt;
+    var p = Promise.resolve();
+    if (book.fileBlob) {
+      rec._arquivo = book.fileName || (book.id + '.' + (book.format || 'bin'));
+      if (book.coverBlob) p = blobToDataUrl(book.coverBlob).then(function (u) { if (u) rec.capa = u; });
+      else if (book.cover) rec.capa = book.cover;
+    } else {
+      rec.html = book.html || '';
+      rec.css = book.css || '';
+      if (book.cover) rec.cover = book.cover;
+      if (book.coverBlob) p = blobToDataUrl(book.coverBlob).then(function (u) { if (u) rec.cover = u; });
+    }
+    return p.then(function () { return rec; });
+  }
+  function aplicarEntrada(it, snap) {
+    if (it.arquivo) {
+      var url = 'arquivos/' + encodeURIComponent(it.arquivo).replace(/%2F/g, '/');
+      return fetch(url).then(function (r) {
+        if (!r.ok) throw new Error('falha ' + r.status);
+        return r.blob();
+      }).then(function (b) {
+        var f = new File([b], it.arquivo.split('/').pop());
+        return importFile(f).then(function (livro) {
+          if (!snap) return livro;
+          return L.db.del(livro.id).then(function () {
+            var m = livro;
+            m.id = snap.id;
+            m.title = snap.title || m.title;
+            m.author = snap.author || m.author;
+            m.progress = snap.progress || 0;
+            m.lastOpened = snap.lastOpened || 0;
+            m.lastLocation = (snap.lastLocation === undefined ? null : snap.lastLocation);
+            m.bookmarks = snap.bookmarks || [];
+            m.annotations = snap.annotations || { highlights: [], strokes: [] };
+            m.meta = snap.meta || {};
+            m.addedAt = snap.addedAt || m.addedAt;
+            m.updatedAt = snap.updatedAt || it.atualizadoEm || m.updatedAt || 0;
+            if (snap.capa) { m.cover = snap.capa; delete m.coverBlob; }
+            delete m._arquivo;
+            return L.db.put(m).then(function () { return m; });
           });
         });
       });
-      return chain.then(function () {
-        return L.db.all();
-      }).then(function (all) {
-        state.books = all || [];
-        renderLibrary();
-        updateUsage();
-        marcar();
-        if (state.books.length) toast('Biblioteca restaurada dos arquivos');
+    }
+    if (snap) {
+      delete snap._arquivo;
+      if (!snap.updatedAt) snap.updatedAt = it.atualizadoEm || 0;
+      return L.db.put(snap).then(function () { return snap; });
+    }
+    return Promise.resolve(null);
+  }
+  function aplicarRetratoEmExistente(local, snap, it) {
+    var keys = ['title', 'author', 'progress', 'lastOpened', 'lastLocation', 'bookmarks', 'annotations', 'meta', 'addedAt'];
+    keys.forEach(function (k) { if (snap[k] !== undefined) local[k] = snap[k]; });
+    local.updatedAt = snap.updatedAt || it.atualizadoEm || local.updatedAt || 0;
+    if (snap.html !== undefined) local.html = snap.html;
+    if (snap.css !== undefined) local.css = snap.css;
+    if (snap.cover) local.cover = snap.cover;
+    if (snap.capa) { local.cover = snap.capa; delete local.coverBlob; }
+    delete local._arquivo;
+    return L.db.put(local).then(function () { return local; });
+  }
+  function syncBiblioteca(manual) {
+    if (syncing) return Promise.resolve();
+    syncing = true;
+    var token = ghToken();
+    syncStatus('Sincronizando…');
+    if (manual) showBusy('Sincronizando biblioteca…');
+    var pulled = 0, pushed = 0, removed = 0;
+    var catalogOk = false;
+    var chain = fetch('arquivos/catalogo.json', { cache: 'no-store' }).then(function (r) {
+      return r.ok ? r.json() : null;
+    }).catch(function () { return null; }).then(function (cat) {
+      catalogOk = !!cat;
+      var entries = (cat && cat.livros) || [];
+      return L.db.all().then(function (all) {
+        return { entries: entries, all: all || [] };
       });
-    }).catch(function () { hideBusy(); });
+    }).then(function (ctx) {
+      var all = ctx.all, entries = ctx.entries;
+      var byId = {};
+      all.forEach(function (b) { byId[b.id] = b; });
+      var tombs = ghTombstones();
+      var tombById = {};
+      tombs.forEach(function (t) { tombById[t.id] = t; });
+      var seq = Promise.resolve();
+      if (!all.length) {
+        seq = seq.then(function () {
+          return fetch('arquivos/settings.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (st) {
+            if (!st) return null;
+            if (st.theme) applyTheme(st.theme);
+            if (st.reader) { state.settings.reader = st.reader; return L.db.setSetting('reader', st.reader); }
+            return null;
+          });
+        });
+      }
+      entries.forEach(function (it) {
+        if (!it) return;
+        seq = seq.then(function () {
+          if (!it.id) {
+            if (!it.arquivo) return null;
+            var nomeArq = it.arquivo.split('/').pop();
+            var ja = false;
+            all.forEach(function (b) { if (b.fileName === nomeArq) ja = true; });
+            if (ja) return null;
+            pulled++;
+            return aplicarEntrada(it, null);
+          }
+          var local = byId[it.id];
+          var tomb = tombById[it.id];
+          var remoteTs = it.atualizadoEm || 0;
+          if (tomb && tomb.ts >= remoteTs && !local) return null;
+          if (local && remoteTs <= (local.updatedAt || 0)) return null;
+          return fetch('arquivos/' + it.registro, { cache: 'no-store' }).then(function (r) {
+            return r.ok ? r.json() : null;
+          }).catch(function () { return null; }).then(function (snap) {
+            if (!snap) return null;
+            pulled++;
+            if (local) return aplicarRetratoEmExistente(local, snap, it);
+            return aplicarEntrada(it, snap);
+          });
+        });
+      });
+      return seq.then(function () {
+        return { entries: entries, all: all, byId: byId, tombs: tombs };
+      });
+    }).then(function (ctx) {
+      var inCatalog = {};
+      ctx.entries.forEach(function (it) { if (it && it.id) inCatalog[it.id] = it; });
+      var seq = Promise.resolve();
+      if (token) {
+        ctx.tombs.forEach(function (t) {
+          seq = seq.then(function () {
+            var jobs = [];
+            var ent = inCatalog[t.id];
+            if (ent && ent.registro) jobs.push(ghDeleteFile('arquivos/' + ent.registro, 'Leitor: remover retrato ' + t.id));
+            if (t.arquivo) jobs.push(ghDeleteFile('arquivos/' + t.arquivo, 'Leitor: remover arquivo do livro'));
+            return Promise.all(jobs).then(function () { clearTombstone(t.id); });
+          });
+        });
+      }
+      return L.db.all().then(function (all2) {
+        (all2 || []).forEach(function (b) {
+          var remote = inCatalog[b.id];
+          var localTs = b.updatedAt || b.lastOpened || b.addedAt || 0;
+          if (token && (!remote || localTs > (remote.atualizadoEm || 0))) {
+            seq = seq.then(function () {
+              return buildRetrato(b).then(function (rec) {
+                var jobs = [];
+                jobs.push(blobToDataUrl(new Blob([JSON.stringify(rec)], { type: 'application/json' })).then(function (u) {
+                  return ghPutFile('arquivos/livros/' + b.id + '.json', u.split(',')[1] || '', 'Leitor: sincronizar "' + (b.title || b.id) + '"');
+                }));
+                if (rec._arquivo && b.fileBlob) {
+                  jobs.push(ghGetSha('arquivos/' + rec._arquivo).then(function (sha) {
+                    if (sha) return null;
+                    return blobToBase64(b.fileBlob).then(function (b64) {
+                      return ghPutFile('arquivos/' + rec._arquivo, b64, 'Leitor: arquivo "' + rec._arquivo + '"');
+                    });
+                  }));
+                }
+                return Promise.all(jobs).then(function () {
+                  pushed++;
+                  if (!b.updatedAt) { b.updatedAt = rec.updatedAt; return L.db.put(b); }
+                  return null;
+                });
+              });
+            });
+          } else if (!remote && catalogOk) {
+            seq = seq.then(function () {
+              return fetch('arquivos/livros/' + b.id + '.json', { cache: 'no-store' }).then(function (r) {
+                if (r.status === 404) { removed++; return L.db.del(b.id); }
+                return null;
+              }).catch(function () { return null; });
+            });
+          }
+        });
+        return seq;
+      });
+    }).then(function () {
+      return L.db.all();
+    }).then(function (all) {
+      state.books = all || [];
+      renderLibrary();
+      updateUsage();
+      var msg = 'Sincronizado';
+      if (pulled || pushed || removed) {
+        msg += ': ' + pulled + ' atualizado(s)';
+        if (pushed) msg += ', ' + pushed + ' enviado(s)';
+        if (removed) msg += ', ' + removed + ' removido(s)';
+      }
+      if (!token && (pulled || removed)) msg += ' — somente leitura (adicione o token para enviar)';
+      syncStatus(msg + '.');
+      if (manual) toast(msg);
+    }).catch(function (e) {
+      console.error(e);
+      syncStatus('Falha na sincronização: ' + (e && e.message ? e.message : 'erro de rede'));
+      if (manual) toast('Falha ao sincronizar — verifique o token e a conexão');
+    }).then(function () {
+      syncing = false;
+      hideBusy();
+    });
+    return chain;
   }
 
   function boot() {
@@ -1172,7 +1399,7 @@
       state.books = all || [];
       renderLibrary();
       updateUsage();
-      if (!state.books.length) importarDoCatalogo();
+      syncBiblioteca(false);
     });
   }
 

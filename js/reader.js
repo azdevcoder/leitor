@@ -1196,6 +1196,7 @@
     if (!R.book) return;
     R.book.progress = ratio;
     R.book.lastOpened = Date.now();
+    R.book.updatedAt = Date.now();
     R.book.lastLocation = R.engine && R.engine.cfi ? R.engine.cfi : (R.engine && R.engine.page) || null;
     L.db.put(R.book);
   }
@@ -1369,6 +1370,7 @@
       id: R.engine.cfi || null,
       at: Date.now()
     });
+    R.book.updatedAt = Date.now();
     L.db.put(R.book);
     toast('Marcador adicionado');
     if (R.panel === 'marks') showPanel('marks');
@@ -1419,7 +1421,10 @@
   }
   function flushAnns() {
     clearTimeout(annSaveTimer);
-    if (R.book) L.db.put(R.book);
+    if (R.book) {
+      R.book.updatedAt = Date.now();
+      L.db.put(R.book);
+    }
   }
 
   function newAnnId() {

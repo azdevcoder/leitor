@@ -23,6 +23,7 @@
   </symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v11"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24">
     <path d="M12 16.5V3.5M7.5 8 12 3.5 16.5 8"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
   </symbol>
@@ -91,6 +92,9 @@
         <svg class="ico"><use href="#i-theme"/></svg>
       </button>
 
+      <button id="btn-sync" class="btn" title="Sincronizar biblioteca (GitHub)" aria-label="Sincronizar biblioteca">
+        <svg class="ico"><use href="#i-sync"/></svg><span>Sincronizar</span>
+      </button>
       <button id="btn-export" class="btn" title="Exportar biblioteca completa (livros + marcações + comentários)" aria-label="Exportar biblioteca">
         <svg class="ico"><use href="#i-download"/></svg><span>Exportar</span>
       </button>
@@ -99,6 +103,17 @@
       </button>
     </div>
   </header>
+
+  <div id="sync-box" class="sync-box" hidden>
+    <div class="sync-row">
+      <label for="sync-token">Token do GitHub (para enviar livros):</label>
+      <input id="sync-token" type="password" autocomplete="off" placeholder="github_pat_...">
+      <button id="sync-save" class="btn" type="button">Salvar token</button>
+      <button id="sync-now" class="btn primary" type="button">Sincronizar agora</button>
+    </div>
+    <p class="sync-hint">Sem token o app só <b>baixa</b> a biblioteca pública deste repo. Com token ele também <b>envia</b>: livros novos e alterações (progresso, marcações e comentários) sobem para a pasta <b>arquivos/</b> e aparecem nos outros dispositivos. Crie em: github.com → Settings → Developer settings → Fine-grained tokens → repositório <b>azdevcoder/leitor</b>, permissão <b>Contents: leitura e escrita</b>. O token fica só neste navegador. Atenção: o repositório é público — livros enviados ficam visíveis para quem tiver o link.</p>
+    <p class="sync-status" id="sync-status" role="status"></p>
+  </div>
 
   <main class="lib-body">
     <div id="shelf" class="shelf" role="list"></div>
