@@ -106,16 +106,13 @@
 
   <div id="sync-box" class="sync-box" hidden>
     <div class="sync-row">
-      <label for="sync-token">Token do GitHub (para enviar livros):</label>
-      <input id="sync-token" type="password" autocomplete="off" placeholder="github_pat_...">
-      <button id="sync-save" class="btn" type="button">Salvar token</button>
       <button id="sync-now" class="btn primary" type="button">Sincronizar agora</button>
     </div>
     <div class="sync-row">
       <label for="sync-url">Serviço de sync (Render):</label>
       <input id="sync-url" type="text" autocomplete="off" placeholder="https://leitor-sync.onrender.com">
     </div>
-    <p class="sync-hint">Sem token o app só <b>baixa</b> a biblioteca pública deste repo. Com token ele também <b>envia</b>: livros novos e alterações (progresso, marcações e comentários) sobem para a pasta <b>arquivos/</b> e aparecem nos outros dispositivos. Crie em: github.com → Settings → Developer settings → Fine-grained tokens → repositório <b>azdevcoder/leitor</b>, permissão <b>Contents: leitura e escrita</b>. O token fica só neste navegador. Atenção: o repositório é público — livros enviados ficam visíveis para quem tiver o link.</p>
+    <p class="sync-hint">A sincronização usa o serviço <b>leitor-sync</b> no Render — o token do GitHub fica só lá, nunca neste navegador. Livros novos e alterações (progresso, marcações e comentários) sobem para a pasta <b>arquivos/</b> do repositório e aparecem nos outros dispositivos. Atenção: o repositório é público — livros sincronizados ficam visíveis para quem tiver o link.</p>
     <p class="sync-status" id="sync-status" role="status"></p>
   </div>
 

@@ -656,7 +656,7 @@
       renderLibrary();
       updateUsage();
       toast('Livro removido');
-      if (ghToken()) syncBiblioteca(false);
+      syncBiblioteca(false);
     });
   }
 
@@ -973,19 +973,10 @@
     var syncBox = $('sync-box');
     if (btnSync) btnSync.addEventListener('click', function () {
       if (syncBox) syncBox.hidden = !syncBox.hidden;
-      var inp = $('sync-token');
-      if (inp && syncBox && !syncBox.hidden) inp.value = ghToken();
       var urlInp = $('sync-url');
       if (urlInp && syncBox && !syncBox.hidden) {
         try { urlInp.value = localStorage.getItem('leitor-sync-url') || ''; } catch (e) { }
       }
-    });
-    var syncSave = $('sync-save');
-    if (syncSave) syncSave.addEventListener('click', function () {
-      var v = (($('sync-token') || {}).value || '').trim();
-      setGhToken(v);
-      syncStatus(v ? 'Token salvo neste navegador.' : 'Token removido.');
-      toast(v ? 'Token salvo' : 'Token removido');
     });
     var syncNow = $('sync-now');
     if (syncNow) syncNow.addEventListener('click', function () { syncBiblioteca(true); });
@@ -1103,15 +1094,6 @@
   var GH_BRANCH = 'main';
   var syncing = false;
 
-  function ghToken() {
-    try { return localStorage.getItem('leitor-gh-token') || ''; } catch (e) { return ''; }
-  }
-  function setGhToken(t) {
-    try {
-      if (t) localStorage.setItem('leitor-gh-token', t);
-      else localStorage.removeItem('leitor-gh-token');
-    } catch (e) { }
-  }
   function ghTombstones() {
     try { return JSON.parse(localStorage.getItem('leitor-tombstones') || '[]'); } catch (e) { return []; }
   }
@@ -1124,45 +1106,6 @@
     var list = ghTombstones().filter(function (x) { return x.id !== id; });
     try { localStorage.setItem('leitor-tombstones', JSON.stringify(list)); } catch (e) { }
   }
-  function ghHeaders(json) {
-    var h = { 'Accept': 'application/vnd.github+json' };
-    var t = ghToken();
-    if (t) h.Authorization = 'Bearer ' + t;
-    if (json) h['Content-Type'] = 'application/json';
-    return h;
-  }
-  function ghContentPath(p) {
-    return 'https://api.github.com/repos/' + GH_REPO + '/contents/' + p.split('/').map(encodeURIComponent).join('/');
-  }
-  function ghGetSha(path) {
-    return fetch(ghContentPath(path), { headers: ghHeaders(false), cache: 'no-store' }).then(function (r) {
-      if (r.status === 404) return null;
-      if (!r.ok) throw new Error('GitHub ' + r.status);
-      return r.json();
-    }).then(function (j) { return j && j.sha ? j.sha : null; });
-  }
-  function ghPutFile(path, base64, message) {
-    return ghGetSha(path).then(function (sha) {
-      var body = { message: message, branch: GH_BRANCH, content: base64 };
-      if (sha) body.sha = sha;
-      return fetch(ghContentPath(path), { method: 'PUT', headers: ghHeaders(true), body: JSON.stringify(body) });
-    }).then(function (r) {
-      if (!r.ok) throw new Error('GitHub ' + r.status);
-      return r.json();
-    });
-  }
-  function ghDeleteFile(path, message) {
-    return ghGetSha(path).then(function (sha) {
-      if (!sha) return null;
-      return fetch(ghContentPath(path), {
-        method: 'DELETE', headers: ghHeaders(true),
-        body: JSON.stringify({ message: message, branch: GH_BRANCH, sha: sha })
-      }).then(function (r) {
-        if (!r.ok && r.status !== 404) throw new Error('GitHub ' + r.status);
-        return null;
-      });
-    });
-  }
   var SYNC_PROXY_PADRAO = 'https://leitor-sync.onrender.com';
   function syncProxyUrl() {
     try {
@@ -1171,9 +1114,6 @@
     } catch (e) { }
     return SYNC_PROXY_PADRAO;
   }
-  function syncWritable() {
-    return !!syncProxyUrl() || !!ghToken();
-  }
   function proxyFetch(path, opts) {
     return fetch(syncProxyUrl() + path, opts).then(function (r) {
       if (!r.ok) throw new Error('sync ' + r.status);
@@ -1181,42 +1121,21 @@
     });
   }
   function putRetratoRemote(id, jsonStr) {
-    if (syncProxyUrl()) {
-      return proxyFetch('/api/retrato/' + encodeURIComponent(id), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: jsonStr
-      });
-    }
-    return blobToDataUrl(new Blob([jsonStr], { type: 'application/json' })).then(function (u) {
-      return ghPutFile('arquivos/livros/' + id + '.json', u.split(',')[1] || '', 'Leitor: sincronizar "' + id + '"');
+    return proxyFetch('/api/retrato/' + encodeURIComponent(id), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: jsonStr
     });
   }
   function putArquivoRemote(nome, blob, jaExiste) {
-    if (syncProxyUrl()) {
-      if (jaExiste) return Promise.resolve(null);
-      return blob.arrayBuffer().then(function (ab) {
-        return proxyFetch('/api/arquivo/' + encodeURIComponent(nome), { method: 'PUT', body: ab });
-      });
-    }
-    return ghGetSha('arquivos/' + nome).then(function (sha) {
-      if (sha) return null;
-      return blobToBase64(blob).then(function (b64) {
-        return ghPutFile('arquivos/' + nome, b64, 'Leitor: arquivo "' + nome + '"');
-      });
+    if (jaExiste) return Promise.resolve(null);
+    return blob.arrayBuffer().then(function (ab) {
+      return proxyFetch('/api/arquivo/' + encodeURIComponent(nome), { method: 'PUT', body: ab });
     });
   }
   function deleteRemote(id, arquivo) {
-    if (syncProxyUrl()) {
-      var q = arquivo ? ('?arquivo=' + encodeURIComponent(arquivo)) : '';
-      return proxyFetch('/api/retrato/' + encodeURIComponent(id) + q, { method: 'DELETE' });
-    }
-    var jobs = [ghDeleteFile('arquivos/livros/' + id + '.json', 'Leitor: remover retrato ' + id)];
-    if (arquivo) jobs.push(ghDeleteFile('arquivos/' + arquivo, 'Leitor: remover arquivo do livro'));
-    return Promise.all(jobs);
-  }
-  function blobToBase64(b) {
-    return blobToDataUrl(b).then(function (u) { return u.split(',')[1] || ''; });
+    var q = arquivo ? ('?arquivo=' + encodeURIComponent(arquivo)) : '';
+    return proxyFetch('/api/retrato/' + encodeURIComponent(id) + q, { method: 'DELETE' });
   }
   function syncStatus(msg) {
     var el = $('sync-status');
@@ -1299,7 +1218,6 @@
   function syncBiblioteca(manual) {
     if (syncing) return Promise.resolve();
     syncing = true;
-    var token = ghToken();
     syncStatus('Sincronizando…');
     if (manual) showBusy('Sincronizando biblioteca…');
     var pulled = 0, pushed = 0, removed = 0;
@@ -1364,18 +1282,16 @@
       var inCatalog = {};
       ctx.entries.forEach(function (it) { if (it && it.id) inCatalog[it.id] = it; });
       var seq = Promise.resolve();
-      if (syncWritable()) {
-        ctx.tombs.forEach(function (t) {
-          seq = seq.then(function () {
-            return deleteRemote(t.id, t.arquivo).then(function () { clearTombstone(t.id); });
-          });
+      ctx.tombs.forEach(function (t) {
+        seq = seq.then(function () {
+          return deleteRemote(t.id, t.arquivo).then(function () { clearTombstone(t.id); });
         });
-      }
+      });
       return L.db.all().then(function (all2) {
         (all2 || []).forEach(function (b) {
           var remote = inCatalog[b.id];
           var localTs = b.updatedAt || b.lastOpened || b.addedAt || 0;
-          if (syncWritable() && (!remote || localTs > (remote.atualizadoEm || 0))) {
+          if (!remote || localTs > (remote.atualizadoEm || 0)) {
             seq = seq.then(function () {
               return buildRetrato(b).then(function (rec) {
                 var jobs = [];
@@ -1413,13 +1329,12 @@
         if (pushed) msg += ', ' + pushed + ' enviado(s)';
         if (removed) msg += ', ' + removed + ' removido(s)';
       }
-      if (!syncWritable() && (pulled || removed)) msg += ' — somente leitura (adicione o token para enviar)';
       syncStatus(msg + '.');
       if (manual) toast(msg);
     }).catch(function (e) {
       console.error(e);
       syncStatus('Falha na sincronização: ' + (e && e.message ? e.message : 'erro de rede'));
-      if (manual) toast('Falha ao sincronizar — verifique o token e a conexão');
+      if (manual) toast('Falha ao sincronizar — verifique a conexão');
     }).then(function () {
       syncing = false;
       hideBusy();
