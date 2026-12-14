@@ -1,0 +1,6 @@
+# Arquivos locais / temporários (não vão para o repositório)
+_tmp/
+_ref/
+biblioteca/
+*.log
+.DS_Store
