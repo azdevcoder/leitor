@@ -11,3 +11,19 @@ services:
       - type: rewrite
         source: /*
         destination: /index.html
+
+  # Serviço de sincronização: guarda o GH_TOKEN só no servidor (env var).
+  # O app chama este serviço para publicar retratos/arquivos sem expor o token.
+  - type: web
+    name: leitor-sync
+    env: node
+    branch: main
+    buildCommand: "true"
+    startCommand: "node server/index.js"
+    healthCheckPath: /health
+    plan: free
+    envVars:
+      - key: GH_REPO
+        value: azdevcoder/leitor
+      - key: GH_TOKEN
+        sync: false
