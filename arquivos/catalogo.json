@@ -1,3 +1,11 @@
 {
-  "livros": []
+  "versao": 2,
+  "livros": [
+    {
+      "id": "bmxnobsi2lzyfc",
+      "titulo": "Rápido e devagar",
+      "formato": "azw3",
+      "registro": "livros/bmxnobsi2lzyfc.json"
+    }
+  ]
 }

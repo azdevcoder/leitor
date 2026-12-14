@@ -964,6 +964,9 @@
       }
     });
 
+    var btnExport = $('btn-export');
+    if (btnExport) btnExport.addEventListener('click', function () { exportarBiblioteca(); });
+
     /* --- PWA --- */
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       window.addEventListener('load', function () {
@@ -976,38 +979,171 @@
    *  Inicialização
    * ------------------------------------------------------------------ */
 
-  /* Importa automaticamente os livros de arquivos/catalogo.json quando a
-   * biblioteca deste navegador está vazia (ex.: outro dispositivo/navegador).
-   * A marca em localStorage evita repetir a tentativa neste dispositivo. */
+  function blobToDataUrl(b) {
+    return new Promise(function (resolve) {
+      var fr = new FileReader();
+      fr.onload = function () { resolve(String(fr.result || '')); };
+      fr.onerror = function () { resolve(''); };
+      fr.readAsDataURL(b);
+    });
+  }
+
+  function baixarArquivo(blob, nome) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      try { URL.revokeObjectURL(a.href); } catch (e) { }
+      a.remove();
+    }, 800);
+  }
+
+  /* Exporta a biblioteca inteira para a pasta Downloads: um arquivo
+   * LEITOR-<nome> por livro EPUB/PDF e o LEITOR-snapshot.json com o retrato
+   * completo (progresso, marcadores, anotações/comentários, capas e o
+   * html/css já convertidos dos livros MOBI/FB2/TXT). */
+  function exportarBiblioteca() {
+    if (!state.books.length) { toast('Nenhum livro para exportar'); return; }
+    showBusy('Exportando biblioteca…');
+    var snap = {
+      exportadoEm: new Date().toISOString(),
+      origem: location.origin,
+      settings: {},
+      livros: []
+    };
+    L.db.settings().then(function (st) {
+      snap.settings = st || {};
+      var seq = Promise.resolve();
+      state.books.forEach(function (b) {
+        seq = seq.then(function () {
+          setBusyText('Exportando: ' + (b.title || b.fileName || 'livro'));
+          var e = {
+            id: b.id, titulo: b.title || '', autor: b.author || '', formato: b.format || '',
+            nomeArquivo: b.fileName || '', tamanho: b.size || 0,
+            adicionadoEm: b.addedAt || 0, ultimoAbertura: b.lastOpened || 0,
+            progresso: b.progress || 0,
+            ultimoLocal: (b.lastLocation === undefined ? null : b.lastLocation),
+            marcadores: b.bookmarks || [],
+            anotacoes: b.annotations || { highlights: [], strokes: [] },
+            meta: b.meta || {}
+          };
+          var p = Promise.resolve();
+          if (b.fileBlob) {
+            var nome = b.fileName || (b.id + '.' + (b.format || 'bin'));
+            e.arquivo = nome;
+            baixarArquivo(b.fileBlob, 'LEITOR-' + nome);
+            if (b.coverBlob) {
+              p = blobToDataUrl(b.coverBlob).then(function (u) { if (u) e.capa = u; });
+            }
+            p = p.then(function () {
+              return new Promise(function (r) { setTimeout(r, 650); });
+            });
+          } else {
+            e.registro = { html: b.html || '', css: b.css || '' };
+            if (b.cover) e.registro.capa = b.cover;
+            if (b.coverBlob) {
+              p = blobToDataUrl(b.coverBlob).then(function (u) { if (u) e.registro.capa = u; });
+            }
+          }
+          return p.then(function () { snap.livros.push(e); });
+        });
+      });
+      return seq;
+    }).then(function () {
+      baixarArquivo(new Blob([JSON.stringify(snap)], { type: 'application/json' }), 'LEITOR-snapshot.json');
+      hideBusy();
+      toast('Biblioteca exportada para Downloads (LEITOR-*)');
+    }).catch(function (e) {
+      console.error(e);
+      hideBusy();
+      toast('Falha ao exportar a biblioteca');
+    });
+  }
+
+  /* Restaura a biblioteca de arquivos/catalogo.json (v2: arquivo + retrato
+   * livros/<id>.json + settings.json) quando este navegador está vazio —
+   * a mesma biblioteca, com marcações e comentários, em qualquer lugar. */
   function importarDoCatalogo() {
     try { if (localStorage.getItem('leitor-catalogo-v1')) return; } catch (e) { }
+    function marcar() {
+      try { localStorage.setItem('leitor-catalogo-v1', '1'); } catch (e) { }
+      hideBusy();
+    }
     fetch('arquivos/catalogo.json', { cache: 'no-store' }).then(function (r) {
-      if (!r.ok) throw new Error('catalogo ausente');
+      if (!r.ok) { marcar(); return null; }
       return r.json();
     }).then(function (cat) {
-      var lista = (cat && cat.livros) || [];
-      if (!lista.length) return null;
-      showBusy('Importando livros dos arquivos…');
-      var files = [];
-      var chain = Promise.resolve();
+      if (!cat) return null;
+      var lista = cat.livros || [];
+      var chain = fetch('arquivos/settings.json', { cache: 'no-store' }).then(function (r) {
+        return r.ok ? r.json() : null;
+      }).catch(function () { return null; }).then(function (st) {
+        if (!st) return null;
+        if (st.theme) applyTheme(st.theme);
+        if (st.reader) {
+          state.settings.reader = st.reader;
+          return L.db.setSetting('reader', st.reader);
+        }
+        return null;
+      });
+      if (!lista.length) return chain.then(function () { marcar(); });
+      showBusy('Restaurando biblioteca dos arquivos…');
       lista.forEach(function (it) {
-        if (!it || !it.arquivo) return;
+        if (!it) return;
         chain = chain.then(function () {
-          var url = 'arquivos/' + encodeURIComponent(it.arquivo).replace(/%2F/g, '/');
-          return fetch(url).then(function (r) {
-            if (!r.ok) throw new Error('falha ' + r.status);
-            return r.blob();
-          }).then(function (b) {
-            files.push(new File([b], it.arquivo.split('/').pop()));
-          }).catch(function () { });
+          var snapP = it.registro
+            ? fetch('arquivos/' + it.registro, { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+            : Promise.resolve(null);
+          return snapP.then(function (snap) {
+            if (it.arquivo) {
+              var url = 'arquivos/' + encodeURIComponent(it.arquivo).replace(/%2F/g, '/');
+              return fetch(url).then(function (r) {
+                if (!r.ok) throw new Error('falha ' + r.status);
+                return r.blob();
+              }).then(function (b) {
+                if (snap) setBusyText('Restaurando: ' + (snap.title || it.titulo || it.arquivo));
+                var f = new File([b], it.arquivo.split('/').pop());
+                return importFile(f).then(function (livro) {
+                  if (!snap) return livro;
+                  return L.db.del(livro.id).then(function () {
+                    var m = livro;
+                    m.id = snap.id;
+                    m.title = snap.title || m.title;
+                    m.author = snap.author || m.author;
+                    m.progress = snap.progress || 0;
+                    m.lastOpened = snap.lastOpened || 0;
+                    m.lastLocation = (snap.lastLocation === undefined ? null : snap.lastLocation);
+                    m.bookmarks = snap.bookmarks || [];
+                    m.annotations = snap.annotations || { highlights: [], strokes: [] };
+                    m.meta = snap.meta || {};
+                    m.addedAt = snap.addedAt || m.addedAt;
+                    if (snap.capa) { m.cover = snap.capa; delete m.coverBlob; }
+                    delete m._arquivo;
+                    return L.db.put(m).then(function () { return m; });
+                  });
+                });
+              }).catch(function () { return null; });
+            }
+            if (snap) {
+              delete snap._arquivo;
+              return L.db.put(snap).then(function () { return snap; }).catch(function () { return null; });
+            }
+            return null;
+          });
         });
       });
       return chain.then(function () {
-        try { localStorage.setItem('leitor-catalogo-v1', '1'); } catch (e) { }
-        if (files.length) return importFiles(files);
-        return null;
+        return L.db.all();
+      }).then(function (all) {
+        state.books = all || [];
+        renderLibrary();
+        updateUsage();
+        marcar();
+        if (state.books.length) toast('Biblioteca restaurada dos arquivos');
       });
-    }).catch(function () { }).then(function () { hideBusy(); });
+    }).catch(function () { hideBusy(); });
   }
 
   function boot() {
