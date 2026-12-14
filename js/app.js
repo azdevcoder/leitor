@@ -970,8 +970,10 @@
     if (btnExport) btnExport.addEventListener('click', function () { exportarBiblioteca(); });
 
     var btnSync = $('btn-sync');
+    if (btnSync) btnSync.addEventListener('click', function () { syncBiblioteca(true); });
+    var btnSyncCfg = $('btn-sync-cfg');
     var syncBox = $('sync-box');
-    if (btnSync) btnSync.addEventListener('click', function () {
+    if (btnSyncCfg) btnSyncCfg.addEventListener('click', function () {
       if (syncBox) syncBox.hidden = !syncBox.hidden;
       var urlInp = $('sync-url');
       if (urlInp && syncBox && !syncBox.hidden) {
