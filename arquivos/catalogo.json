@@ -1,16 +1,6 @@
 {
   "versao": 2,
-  "livros": [
-    {
-      "id": "bmxnr2ty8lraqi",
-      "titulo": "CNH Digital",
-      "formato": "pdf",
-      "registro": "livros/bmxnr2ty8lraqi.json",
-      "atualizadoEm": 1797281631008,
-      "progresso": 0,
-      "arquivo": "CNH-e.pdf.pdf"
-    }
-  ],
+  "livros": [],
   "removidos": [
     {
       "id": "testesync123",
@@ -23,6 +13,10 @@
     {
       "id": "bmxnqo1vwvwclh",
       "ts": 1797281600626
+    },
+    {
+      "id": "bmxnr2ty8lraqi",
+      "ts": 1797281694599
     }
   ]
 }
