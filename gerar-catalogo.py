@@ -49,8 +49,16 @@ def main():
             continue
         if os.path.splitext(nome)[1].lower() in EXTS:
             entradas.append({"arquivo": nome})
-    with open(os.path.join(PASTA, "catalogo.json"), "w", encoding="utf-8") as f:
-        json.dump({"versao": 2, "livros": entradas}, f, ensure_ascii=False, indent=2)
+    removidos = []
+    cat_path = os.path.join(PASTA, "catalogo.json")
+    if os.path.exists(cat_path):
+        try:
+            with open(cat_path, encoding="utf-8") as f:
+                removidos = json.load(f).get("removidos") or []
+        except Exception:
+            removidos = []
+    with open(cat_path, "w", encoding="utf-8") as f:
+        json.dump({"versao": 2, "livros": entradas, "removidos": removidos}, f, ensure_ascii=False, indent=2)
     print("OK:", len(entradas), "livro(s) no catalogo")
 
 

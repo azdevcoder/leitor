@@ -1228,7 +1228,7 @@
       catalogOk = !!cat;
       var entries = (cat && cat.livros) || [];
       return L.db.all().then(function (all) {
-        return { entries: entries, all: all || [] };
+        return { entries: entries, all: all || [], removidos: (cat && cat.removidos) || [] };
       });
     }).then(function (ctx) {
       var all = ctx.all, entries = ctx.entries;
@@ -1248,6 +1248,15 @@
           });
         });
       }
+      (ctx.removidos || []).forEach(function (rem) {
+        seq = seq.then(function () {
+          var localRem = byId[rem.id];
+          if (!localRem) return null;
+          if ((localRem.updatedAt || 0) > rem.ts) return null;
+          removed++;
+          return L.db.del(localRem.id);
+        });
+      });
       entries.forEach(function (it) {
         if (!it) return;
         seq = seq.then(function () {
@@ -1305,13 +1314,6 @@
                   return null;
                 });
               });
-            });
-          } else if (!remote && catalogOk) {
-            seq = seq.then(function () {
-              return fetch('arquivos/livros/' + b.id + '.json', { cache: 'no-store' }).then(function (r) {
-                if (r.status === 404) { removed++; return L.db.del(b.id); }
-                return null;
-              }).catch(function () { return null; });
             });
           }
         });

@@ -106,6 +106,57 @@ async function ghDelete(path, message) {
   return true;
 }
 
+async function ghGetText(path) {
+  const j = await ghFetch(path, null);
+  if (!j || !j.content) return null;
+  return Buffer.from(j.content.replace(/\n/g, ''), 'base64').toString('utf8');
+}
+
+async function lerCatalogo() {
+  try {
+    const txt = await ghGetText('arquivos/catalogo.json');
+    if (!txt) return { versao: 2, livros: [], removidos: [] };
+    const c = JSON.parse(txt);
+    if (!Array.isArray(c.livros)) c.livros = [];
+    if (!Array.isArray(c.removidos)) c.removidos = [];
+    return c;
+  } catch (e) {
+    return { versao: 2, livros: [], removidos: [] };
+  }
+}
+
+async function salvarCatalogo(cat) {
+  cat.versao = 2;
+  cat.removidos = (cat.removidos || []).slice(-200);
+  const b64 = Buffer.from(JSON.stringify(cat, null, 2), 'utf8').toString('base64');
+  return ghPut('arquivos/catalogo.json', b64, 'Leitor sync: catalogo');
+}
+
+async function catalogoAposPutRetrato(id, retrato) {
+  const cat = await lerCatalogo();
+  cat.livros = cat.livros.filter(function (e) { return e.id !== id; });
+  const ent = {
+    id: id,
+    titulo: retrato.title || '',
+    formato: retrato.format || '',
+    registro: 'livros/' + id + '.json',
+    atualizadoEm: retrato.updatedAt || retrato.lastOpened || 0,
+    progresso: retrato.progress || 0
+  };
+  if (retrato._arquivo) ent.arquivo = retrato._arquivo;
+  cat.livros.push(ent);
+  cat.removidos = (cat.removidos || []).filter(function (r) { return r.id !== id; });
+  await salvarCatalogo(cat);
+}
+
+async function catalogoAposDelete(id) {
+  const cat = await lerCatalogo();
+  cat.livros = cat.livros.filter(function (e) { return e.id !== id; });
+  cat.removidos = (cat.removidos || []).filter(function (r) { return r.id !== id; });
+  cat.removidos.push({ id: id, ts: Date.now() });
+  await salvarCatalogo(cat);
+}
+
 function validArquivo(nome) {
   return ARQ_RE.test(nome) && nome[0] !== '.' && nome.indexOf('..') < 0;
 }
@@ -145,10 +196,12 @@ const server = http.createServer(async function (req, res) {
       const id = decodeURIComponent(mRetrato[1]);
       if (!ID_RE.test(id)) { sendJson(res, 400, { erro: 'id invalido' }, origin); return; }
       const buf = await readBody(req, MAX_RETRATO);
-      try { JSON.parse(buf.toString('utf8')); } catch (e) {
+      let retrato;
+      try { retrato = JSON.parse(buf.toString('utf8')); } catch (e) {
         sendJson(res, 400, { erro: 'JSON invalido' }, origin); return;
       }
       await ghPut('arquivos/livros/' + id + '.json', buf.toString('base64'), 'Leitor sync: retrato ' + id);
+      await catalogoAposPutRetrato(id, retrato);
       sendJson(res, 200, { ok: true }, origin);
       return;
     }
@@ -170,6 +223,7 @@ const server = http.createServer(async function (req, res) {
       if (arq && validArquivo(arq)) {
         await ghDelete('arquivos/' + arq, 'Leitor sync: remover arquivo ' + arq);
       }
+      await catalogoAposDelete(id);
       sendJson(res, 200, { ok: true }, origin);
       return;
     }
