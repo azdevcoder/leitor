@@ -1,0 +1,14 @@
+name: Manter o serviço de sync ativo
+
+# O plano gratuito do Render "dorme" após inatividade; este ping a cada
+# 10 min mantém o serviço acordado para a sincronização responder rápido.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -fsS https://leitor-sync.onrender.com/health || true

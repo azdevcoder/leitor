@@ -975,6 +975,10 @@
       if (syncBox) syncBox.hidden = !syncBox.hidden;
       var inp = $('sync-token');
       if (inp && syncBox && !syncBox.hidden) inp.value = ghToken();
+      var urlInp = $('sync-url');
+      if (urlInp && syncBox && !syncBox.hidden) {
+        try { urlInp.value = localStorage.getItem('leitor-sync-url') || ''; } catch (e) { }
+      }
     });
     var syncSave = $('sync-save');
     if (syncSave) syncSave.addEventListener('click', function () {
@@ -985,6 +989,15 @@
     });
     var syncNow = $('sync-now');
     if (syncNow) syncNow.addEventListener('click', function () { syncBiblioteca(true); });
+    var syncUrlInp = $('sync-url');
+    if (syncUrlInp) syncUrlInp.addEventListener('change', function () {
+      try {
+        var v = (syncUrlInp.value || '').trim().replace(/\/+$/, '');
+        if (v) localStorage.setItem('leitor-sync-url', v);
+        else localStorage.removeItem('leitor-sync-url');
+      } catch (e) { }
+      syncStatus('URL do serviço de sync salva.');
+    });
 
     /* --- PWA --- */
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
@@ -1150,6 +1163,58 @@
       });
     });
   }
+  var SYNC_PROXY_PADRAO = 'https://leitor-sync.onrender.com';
+  function syncProxyUrl() {
+    try {
+      var u = localStorage.getItem('leitor-sync-url');
+      if (u) return u.replace(/\/+$/, '');
+    } catch (e) { }
+    return SYNC_PROXY_PADRAO;
+  }
+  function syncWritable() {
+    return !!syncProxyUrl() || !!ghToken();
+  }
+  function proxyFetch(path, opts) {
+    return fetch(syncProxyUrl() + path, opts).then(function (r) {
+      if (!r.ok) throw new Error('sync ' + r.status);
+      return r;
+    });
+  }
+  function putRetratoRemote(id, jsonStr) {
+    if (syncProxyUrl()) {
+      return proxyFetch('/api/retrato/' + encodeURIComponent(id), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: jsonStr
+      });
+    }
+    return blobToDataUrl(new Blob([jsonStr], { type: 'application/json' })).then(function (u) {
+      return ghPutFile('arquivos/livros/' + id + '.json', u.split(',')[1] || '', 'Leitor: sincronizar "' + id + '"');
+    });
+  }
+  function putArquivoRemote(nome, blob, jaExiste) {
+    if (syncProxyUrl()) {
+      if (jaExiste) return Promise.resolve(null);
+      return blob.arrayBuffer().then(function (ab) {
+        return proxyFetch('/api/arquivo/' + encodeURIComponent(nome), { method: 'PUT', body: ab });
+      });
+    }
+    return ghGetSha('arquivos/' + nome).then(function (sha) {
+      if (sha) return null;
+      return blobToBase64(blob).then(function (b64) {
+        return ghPutFile('arquivos/' + nome, b64, 'Leitor: arquivo "' + nome + '"');
+      });
+    });
+  }
+  function deleteRemote(id, arquivo) {
+    if (syncProxyUrl()) {
+      var q = arquivo ? ('?arquivo=' + encodeURIComponent(arquivo)) : '';
+      return proxyFetch('/api/retrato/' + encodeURIComponent(id) + q, { method: 'DELETE' });
+    }
+    var jobs = [ghDeleteFile('arquivos/livros/' + id + '.json', 'Leitor: remover retrato ' + id)];
+    if (arquivo) jobs.push(ghDeleteFile('arquivos/' + arquivo, 'Leitor: remover arquivo do livro'));
+    return Promise.all(jobs);
+  }
   function blobToBase64(b) {
     return blobToDataUrl(b).then(function (u) { return u.split(',')[1] || ''; });
   }
@@ -1299,14 +1364,10 @@
       var inCatalog = {};
       ctx.entries.forEach(function (it) { if (it && it.id) inCatalog[it.id] = it; });
       var seq = Promise.resolve();
-      if (token) {
+      if (syncWritable()) {
         ctx.tombs.forEach(function (t) {
           seq = seq.then(function () {
-            var jobs = [];
-            var ent = inCatalog[t.id];
-            if (ent && ent.registro) jobs.push(ghDeleteFile('arquivos/' + ent.registro, 'Leitor: remover retrato ' + t.id));
-            if (t.arquivo) jobs.push(ghDeleteFile('arquivos/' + t.arquivo, 'Leitor: remover arquivo do livro'));
-            return Promise.all(jobs).then(function () { clearTombstone(t.id); });
+            return deleteRemote(t.id, t.arquivo).then(function () { clearTombstone(t.id); });
           });
         });
       }
@@ -1314,20 +1375,13 @@
         (all2 || []).forEach(function (b) {
           var remote = inCatalog[b.id];
           var localTs = b.updatedAt || b.lastOpened || b.addedAt || 0;
-          if (token && (!remote || localTs > (remote.atualizadoEm || 0))) {
+          if (syncWritable() && (!remote || localTs > (remote.atualizadoEm || 0))) {
             seq = seq.then(function () {
               return buildRetrato(b).then(function (rec) {
                 var jobs = [];
-                jobs.push(blobToDataUrl(new Blob([JSON.stringify(rec)], { type: 'application/json' })).then(function (u) {
-                  return ghPutFile('arquivos/livros/' + b.id + '.json', u.split(',')[1] || '', 'Leitor: sincronizar "' + (b.title || b.id) + '"');
-                }));
+                jobs.push(putRetratoRemote(b.id, JSON.stringify(rec)));
                 if (rec._arquivo && b.fileBlob) {
-                  jobs.push(ghGetSha('arquivos/' + rec._arquivo).then(function (sha) {
-                    if (sha) return null;
-                    return blobToBase64(b.fileBlob).then(function (b64) {
-                      return ghPutFile('arquivos/' + rec._arquivo, b64, 'Leitor: arquivo "' + rec._arquivo + '"');
-                    });
-                  }));
+                  jobs.push(putArquivoRemote(rec._arquivo, b.fileBlob, !!remote));
                 }
                 return Promise.all(jobs).then(function () {
                   pushed++;
@@ -1359,7 +1413,7 @@
         if (pushed) msg += ', ' + pushed + ' enviado(s)';
         if (removed) msg += ', ' + removed + ' removido(s)';
       }
-      if (!token && (pulled || removed)) msg += ' — somente leitura (adicione o token para enviar)';
+      if (!syncWritable() && (pulled || removed)) msg += ' — somente leitura (adicione o token para enviar)';
       syncStatus(msg + '.');
       if (manual) toast(msg);
     }).catch(function (e) {
