@@ -8,16 +8,20 @@
       "registro": "livros/bmxnqo1vwvwclh.json",
       "atualizadoEm": 1797281333572,
       "progresso": 0
+    },
+    {
+      "id": "bmxnobsi2lzyfc",
+      "titulo": "Rápido e devagar",
+      "formato": "azw3",
+      "registro": "livros/bmxnobsi2lzyfc.json",
+      "atualizadoEm": 1797281427286,
+      "progresso": 0.02666666666666667
     }
   ],
   "removidos": [
     {
       "id": "testesync123",
       "ts": 1797281053182
-    },
-    {
-      "id": "bmxnobsi2lzyfc",
-      "ts": 1797281274414
     }
   ]
 }
