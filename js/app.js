@@ -1115,9 +1115,17 @@
     return SYNC_PROXY_PADRAO;
   }
   function proxyFetch(path, opts) {
-    return fetch(syncProxyUrl() + path, opts).then(function (r) {
-      if (!r.ok) throw new Error('sync ' + r.status);
-      return r;
+    var url = syncProxyUrl() + path;
+    function tentativa() {
+      return fetch(url, opts).then(function (r) {
+        if (!r.ok) throw new Error('sync ' + r.status);
+        return r;
+      });
+    }
+    // uma nova tentativa em caso de falha de rede (ex.: serviço acordando)
+    return tentativa().catch(function (e) {
+      if (e && /sync \d+/.test(e.message)) throw e;
+      return new Promise(function (res) { setTimeout(res, 1500); }).then(tentativa);
     });
   }
   function putRetratoRemote(id, jsonStr) {
