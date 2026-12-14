@@ -1,6 +1,15 @@
 {
   "versao": 2,
-  "livros": [],
+  "livros": [
+    {
+      "id": "bmxnr8vpxyyiwb",
+      "titulo": "Rápido e devagar",
+      "formato": "azw3",
+      "registro": "livros/bmxnr8vpxyyiwb.json",
+      "atualizadoEm": 1797281913237,
+      "progresso": 0
+    }
+  ],
   "removidos": [
     {
       "id": "testesync123",
