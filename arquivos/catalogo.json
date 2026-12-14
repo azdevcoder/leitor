@@ -8,6 +8,14 @@
       "registro": "livros/bmxnobsi2lzyfc.json",
       "atualizadoEm": 1797279207285,
       "progresso": 0.023333333333333334
+    },
+    {
+      "id": "testesync123",
+      "titulo": "Teste Sync",
+      "formato": "txt",
+      "registro": "livros/testesync123.json",
+      "atualizadoEm": 1790000000000,
+      "progresso": 0.5
     }
   ],
   "removidos": []
