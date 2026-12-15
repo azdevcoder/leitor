@@ -882,6 +882,15 @@
     if (full) full.addEventListener('click', toggleFullscreen);
 
     document.addEventListener('fullscreenchange', updateFullIcon);
+    document.addEventListener('fullscreenchange', function () {
+      // em tela cheia (celular/tablet), começa no modo leitura:
+      // as barras só aparecem ao arrastar para baixo a partir do topo
+      var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (fsEl && $('view-reader') && $('view-reader').classList.contains('active')) {
+        document.body.classList.add('reading');
+        document.body.classList.remove('peek');
+      }
+    });
     document.addEventListener('webkitfullscreenchange', updateFullIcon);
 
     /* --- "modo leitura": revelar barra ao passar o mouse no topo --- */
@@ -897,6 +906,32 @@
           }, 3500);
         }
       });
+
+      // no toque (celular/tablet): arrastar para baixo a partir do topo revela a barra
+      var peekTouch = null;
+      rdView.addEventListener('touchstart', function (ev) {
+        if (!document.body.classList.contains('reading')) return;
+        var t = ev.changedTouches && ev.changedTouches[0];
+        if (!t) return;
+        peekTouch = { y: t.clientY };
+      }, { passive: true });
+      rdView.addEventListener('touchmove', function (ev) {
+        if (!peekTouch) return;
+        if (!document.body.classList.contains('reading')) return;
+        if (L.reader.isToolActive && L.reader.isToolActive()) return;
+        var t = ev.changedTouches && ev.changedTouches[0];
+        if (!t) return;
+        if (peekTouch.y < 96 && t.clientY - peekTouch.y > 36) {
+          document.body.classList.add('peek');
+          clearTimeout(state.peekTimer);
+          state.peekTimer = setTimeout(function () {
+            document.body.classList.remove('peek');
+          }, 3500);
+          peekTouch = null;
+        }
+      }, { passive: true });
+      rdView.addEventListener('touchend', function () { peekTouch = null; }, { passive: true });
+      rdView.addEventListener('touchcancel', function () { peekTouch = null; }, { passive: true });
 
       // clicar na área de leitura quando a barra está escondida mostra a barra
       rdView.addEventListener('click', function (ev) {

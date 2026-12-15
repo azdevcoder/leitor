@@ -161,6 +161,26 @@
     <span id="rd-pos" class="rd-pos">—</span>
     <button id="rd-next" class="icon-btn" title="Próxima página (→)" aria-label="Próxima"><svg class="ico"><use href="#i-chev-r"/></svg></button>
   </footer>
+
+  <div id="rd-selbar" class="rd-selbar" hidden>
+    <div id="rd-sel-colors" class="cdot-row"></div>
+    <button id="rd-sel-comment" class="icon-btn" title="Comentar seleção" aria-label="Comentar seleção"><svg class="ico"><use href="#i-comment"/></svg></button>
+  </div>
+
+  <div id="rd-annpop" class="rd-annpop" hidden>
+    <div class="annpop-head">
+      <span id="rd-ann-kind" class="annpop-kind"></span>
+      <button id="rd-ann-close" class="icon-btn" title="Fechar" aria-label="Fechar"><svg class="ico"><use href="#i-close"/></svg></button>
+    </div>
+    <div id="rd-ann-quote" class="annpop-quote"></div>
+    <div id="rd-ann-colors" class="cdot-row"></div>
+    <textarea id="rd-ann-txt" rows="3" placeholder="Escreva um comentário sobre este trecho..."></textarea>
+    <div class="annpop-actions">
+      <button id="rd-ann-del" class="btn danger" type="button">Excluir</button>
+      <span class="sp"></span>
+      <button id="rd-ann-save" class="btn primary" type="button">Salvar</button>
+    </div>
+  </div>
 </section>
 
 <!-- ===================== OVERLAYS ===================== -->
@@ -180,26 +200,6 @@
 </div>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
-
-<div id="rd-selbar" class="rd-selbar" hidden>
-  <div id="rd-sel-colors" class="cdot-row"></div>
-  <button id="rd-sel-comment" class="icon-btn" title="Comentar seleção" aria-label="Comentar seleção"><svg class="ico"><use href="#i-comment"/></svg></button>
-</div>
-
-<div id="rd-annpop" class="rd-annpop" hidden>
-  <div class="annpop-head">
-    <span id="rd-ann-kind" class="annpop-kind"></span>
-    <button id="rd-ann-close" class="icon-btn" title="Fechar" aria-label="Fechar"><svg class="ico"><use href="#i-close"/></svg></button>
-  </div>
-  <div id="rd-ann-quote" class="annpop-quote"></div>
-  <div id="rd-ann-colors" class="cdot-row"></div>
-  <textarea id="rd-ann-txt" rows="3" placeholder="Escreva um comentário sobre este trecho..."></textarea>
-  <div class="annpop-actions">
-    <button id="rd-ann-del" class="btn danger" type="button">Excluir</button>
-    <span class="sp"></span>
-    <button id="rd-ann-save" class="btn primary" type="button">Salvar</button>
-  </div>
-</div>
 
 <input id="file-input" type="file" multiple hidden
        accept=".epub,.pdf,.azw3,.azw,.mobi,.prc,.fb2,.fbz,.zip,.txt,.text,.md,.markdown,.html,.htm,.xhtml,application/epub+zip,application/pdf">
