@@ -1,5 +1,5 @@
 /* Leitor — service worker (offline) */
-var VERSION = 'leitor-v14';
+var VERSION = 'leitor-v15';
 var SHELL = [
   './',
   'index.html',

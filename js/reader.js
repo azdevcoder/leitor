@@ -1491,6 +1491,7 @@
     R.drawCvs = document.createElement('canvas');
     R.drawCvs.id = 'rd-draw';
     R.drawCvs.style.pointerEvents = 'none';
+    R.drawCvs.style.touchAction = 'none';
     stage.appendChild(R.drawCvs);
     R.annLayer = document.createElement('div');
     R.annLayer.id = 'rd-ann-layer';
@@ -1663,41 +1664,43 @@
     var cvs = R.drawCvs;
     if (!cvs || cvs._wired) return;
     cvs._wired = true;
-    cvs.addEventListener('pointerdown', function (ev) {
-      if (!toolDrawsHere()) return;
-      ev.preventDefault();
-      try { cvs.setPointerCapture(ev.pointerId); } catch (e) { }
-      var pt = R.engine.toViewPoint ? R.engine.toViewPoint(ev.clientX, ev.clientY) : null;
-      if (!pt) return;
+    cvs.style.touchAction = 'none';
+    var ultimoPointer = 0;
+
+    function startStroke(cx, cy) {
+      if (!toolDrawsHere()) return false;
+      var pt = R.engine.toViewPoint ? R.engine.toViewPoint(cx, cy) : null;
+      if (!pt) return false;
       curStroke = {
         kind: R.tool === 'highlight' ? 'marker' : 'pen',
         color: R.color,
         view: engineViewKey(),
         points: [pt],
-        sx: ev.clientX, sy: ev.clientY, moved: false
+        sx: cx, sy: cy, moved: false
       };
       drawStrokes(curStroke);
-    });
-    cvs.addEventListener('pointermove', function (ev) {
+      return true;
+    }
+    function moveStroke(cx, cy) {
       if (!curStroke) return;
-      if (!curStroke.moved && Math.hypot(ev.clientX - curStroke.sx, ev.clientY - curStroke.sy) > 5) curStroke.moved = true;
+      if (!curStroke.moved && Math.hypot(cx - curStroke.sx, cy - curStroke.sy) > 5) curStroke.moved = true;
       if (!curStroke.moved) return;
-      var pt = R.engine.toViewPoint ? R.engine.toViewPoint(ev.clientX, ev.clientY) : null;
+      var pt = R.engine.toViewPoint ? R.engine.toViewPoint(cx, cy) : null;
       if (!pt) return;
       var pts = curStroke.points;
       var last = pts[pts.length - 1];
       if (Math.abs(pt[0] - last[0]) < 0.001 && Math.abs(pt[1] - last[1]) < 0.001) return;
       pts.push(pt);
       drawStrokes(curStroke);
-    });
-    function up(ev) {
+    }
+    function upStroke(cx, cy) {
       if (!curStroke) return;
       var done = curStroke;
       curStroke = null;
       if (!done.moved) {
-        var hit = findStrokeNear(ev.clientX, ev.clientY);
+        var hit = findStrokeNear(cx, cy);
         drawStrokes();
-        if (hit) openAnnPopup(hit, { x: ev.clientX, y: ev.clientY });
+        if (hit) openAnnPopup(hit, { x: cx, y: cy });
         return;
       }
       var ann = {
@@ -1713,10 +1716,49 @@
       saveAnns();
       drawStrokes();
       refreshBalloons();
-      openAnnPopup(ann, { x: ev.clientX, y: ev.clientY });
+      openAnnPopup(ann, { x: cx, y: cy });
     }
-    cvs.addEventListener('pointerup', up);
+
+    cvs.addEventListener('pointerdown', function (ev) {
+      ultimoPointer = Date.now();
+      if (!toolDrawsHere()) return;
+      try { cvs.setPointerCapture(ev.pointerId); } catch (e) { }
+      startStroke(ev.clientX, ev.clientY);
+    });
+    cvs.addEventListener('pointermove', function (ev) {
+      ultimoPointer = Date.now();
+      moveStroke(ev.clientX, ev.clientY);
+    });
+    cvs.addEventListener('pointerup', function (ev) {
+      ultimoPointer = Date.now();
+      upStroke(ev.clientX, ev.clientY);
+    });
     cvs.addEventListener('pointercancel', function () { curStroke = null; drawStrokes(); });
+
+    // Fallback por eventos de toque (navegadores móveis onde pointer
+    // events falham ou são interrompidos): mesmas funções de desenho.
+    cvs.addEventListener('touchstart', function (ev) {
+      if (Date.now() - ultimoPointer < 700) return;
+      if (!toolDrawsHere()) return;
+      ev.preventDefault();
+      var t = ev.changedTouches && ev.changedTouches[0];
+      if (t) startStroke(t.clientX, t.clientY);
+    }, { passive: false });
+    cvs.addEventListener('touchmove', function (ev) {
+      if (Date.now() - ultimoPointer < 700) return;
+      if (!curStroke) return;
+      ev.preventDefault();
+      var t = ev.changedTouches && ev.changedTouches[0];
+      if (t) moveStroke(t.clientX, t.clientY);
+    }, { passive: false });
+    cvs.addEventListener('touchend', function (ev) {
+      if (Date.now() - ultimoPointer < 700) return;
+      if (!curStroke) return;
+      ev.preventDefault();
+      var t = ev.changedTouches && ev.changedTouches[0];
+      if (t) upStroke(t.clientX, t.clientY);
+    }, { passive: false });
+    cvs.addEventListener('touchcancel', function () { curStroke = null; drawStrokes(); });
   }
 
   function buildDots(container, current, cb) {
