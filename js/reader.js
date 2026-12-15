@@ -146,10 +146,40 @@
     try { return this.frame && this.frame.contentDocument; } catch (e) { return null; }
   };
 
+  /* Gestos dentro do iframe do livro (arrastar para baixo a partir do topo
+   * e mouse no topo) são avisados ao app via evento 'leitor-peek' na janela
+   * pai — eventos sobre o iframe não chegam aos listeners do pai. */
+  function watchPeekDoc(doc) {
+    if (!doc || doc._leitorPeekWired) return;
+    doc._leitorPeekWired = true;
+    var tsY = null;
+    doc.addEventListener('touchstart', function (e) {
+      var t = e.changedTouches && e.changedTouches[0];
+      tsY = t ? t.clientY : null;
+    }, { passive: true });
+    doc.addEventListener('touchmove', function (e) {
+      if (tsY === null) return;
+      var t = e.changedTouches && e.changedTouches[0];
+      if (!t) return;
+      if (tsY < 120 && t.clientY - tsY > 30) {
+        tsY = null;
+        try { window.dispatchEvent(new CustomEvent('leitor-peek')); } catch (err) { }
+      }
+    }, { passive: true });
+    doc.addEventListener('touchend', function () { tsY = null; }, { passive: true });
+    doc.addEventListener('touchcancel', function () { tsY = null; }, { passive: true });
+    doc.addEventListener('mousemove', function (e) {
+      if (e.clientY < 72) {
+        try { window.dispatchEvent(new CustomEvent('leitor-peek')); } catch (err) { }
+      }
+    });
+  }
+
   HtmlEngine.prototype.bindFrame = function () {
     var self = this;
     var doc = this.doc();
     if (!doc) return;
+    watchPeekDoc(doc);
     doc.addEventListener('click', function (e) {
       var mk = e.target && e.target.closest ? e.target.closest('mark[data-ann]') : null;
       if (mk) {
@@ -168,7 +198,10 @@
         return;
       }
       var a = e.target && e.target.closest ? e.target.closest('a') : null;
-      if (!a) return;
+      if (!a) {
+        try { window.dispatchEvent(new CustomEvent('leitor-tap')); } catch (err) { }
+        return;
+      }
       var href = a.getAttribute('href') || '';
       e.preventDefault();
       if (href.charAt(0) === '#') self.gotoId(decodeURIComponent(href.slice(1)));
@@ -537,6 +570,17 @@
       });
 
       self.applyTheme(theme, settings);
+
+      if (self.rendition.hooks && self.rendition.hooks.content) {
+        self.rendition.hooks.content.register(function (contents) {
+          try {
+            watchPeekDoc(contents.document);
+            contents.document.addEventListener('click', function () {
+              try { window.dispatchEvent(new CustomEvent('leitor-tap')); } catch (e) { }
+            });
+          } catch (e) { }
+        });
+      }
 
       var p = self.rendition.display(self.cfi || undefined);
 
@@ -2020,6 +2064,7 @@
     setTool: setTool,
     toggleTool: toggleTool,
     isToolActive: function () { return !!R.tool; },
+    hasSelection: function () { return !!R.pendingSel; },
     get settings() { return R.settings; },
     get theme() { return R.theme; },
     set theme(v) { setTheme(v); },

@@ -921,7 +921,7 @@
         if (L.reader.isToolActive && L.reader.isToolActive()) return;
         var t = ev.changedTouches && ev.changedTouches[0];
         if (!t) return;
-        if (peekTouch.y < 96 && t.clientY - peekTouch.y > 36) {
+        if (peekTouch.y < 120 && t.clientY - peekTouch.y > 30) {
           document.body.classList.add('peek');
           clearTimeout(state.peekTimer);
           state.peekTimer = setTimeout(function () {
@@ -933,16 +933,38 @@
       rdView.addEventListener('touchend', function () { peekTouch = null; }, { passive: true });
       rdView.addEventListener('touchcancel', function () { peekTouch = null; }, { passive: true });
 
+      // gestos vindos de dentro do iframe do livro (leitor.js encaminha)
+      window.addEventListener('leitor-peek', function () {
+        if (!document.body.classList.contains('reading')) return;
+        if (L.reader.isToolActive && L.reader.isToolActive()) return;
+        document.body.classList.add('peek');
+        clearTimeout(state.peekTimer);
+        state.peekTimer = setTimeout(function () {
+          document.body.classList.remove('peek');
+        }, 3500);
+      });
+      window.addEventListener('leitor-tap', function () {
+        if (!document.body.classList.contains('reading')) return;
+        if (L.reader.isToolActive && L.reader.isToolActive()) return;
+        if (L.reader.hasSelection && L.reader.hasSelection()) return;
+        var sel = '';
+        try { sel = String(window.getSelection ? window.getSelection() : ''); } catch (e) { }
+        if (sel) return;
+        toggleReading(false);
+      });
+
       // clicar na área de leitura quando a barra está escondida mostra a barra
       rdView.addEventListener('click', function (ev) {
-        if (!document.body.classList.contains('reading')) return;
+        var reading = document.body.classList.contains('reading');
+        var fsOn = !!(document.fullscreenElement || document.webkitFullscreenElement);
+        if (!reading && !fsOn) return;
         if (ev.target && ev.target.closest && ev.target.closest('#rd-bar, #rd-foot, #rd-panel')) return;
         if (L.reader.isToolActive && L.reader.isToolActive()) return;
         if (ev.target.closest && ev.target.closest('#rd-ann-layer')) return;
         var sel = '';
         try { sel = String(window.getSelection ? window.getSelection() : ''); } catch (e) { }
         if (sel) return;
-        toggleReading(false);
+        toggleReading(!reading);
       }, true);
     }
 
