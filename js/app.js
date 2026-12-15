@@ -944,13 +944,15 @@
         }, 3500);
       });
       window.addEventListener('leitor-tap', function () {
-        if (!document.body.classList.contains('reading')) return;
+        var reading = document.body.classList.contains('reading');
+        var fsOn = !!(document.fullscreenElement || document.webkitFullscreenElement);
+        if (!reading && !fsOn) return;
         if (L.reader.isToolActive && L.reader.isToolActive()) return;
         if (L.reader.hasSelection && L.reader.hasSelection()) return;
         var sel = '';
         try { sel = String(window.getSelection ? window.getSelection() : ''); } catch (e) { }
         if (sel) return;
-        toggleReading(false);
+        toggleReading(!reading);
       });
 
       // clicar na área de leitura quando a barra está escondida mostra a barra
